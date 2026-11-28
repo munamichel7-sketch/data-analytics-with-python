@@ -19,12 +19,25 @@
 -- ============================================================
 
 -- Part a:
+SELECT
+    product_name,
+    list_price,
+    AVG(list_price) OVER() AS overall_avg
+FROM production.products;
 
 
 -- Part b:
+SELECT
+    product_name,
+    list_price,
+    AVG(list_price) OVER() AS overall_avg,
+    list_price - AVG(list_price) OVER() AS price_difference
+FROM production.products;
 
 
 -- Part c (answer as a comment):
+-- GROUP BY combines rows into groups and returns one row per group.
+-- AVG() OVER() calculates the average but keeps every original row.
 
 
 
@@ -42,12 +55,36 @@
 -- ============================================================
 
 -- Part a:
-
+SELECT
+    product_name,
+    category_id,
+    list_price,
+    ROUND(AVG(list_price) OVER(
+        PARTITION BY category_id
+    ), 2) AS category_avg_price
+FROM production.products;
 
 -- Part b:
+SELECT
+    product_name,
+    brand_id,
+    list_price,
+    MAX(list_price) OVER(
+        PARTITION BY brand_id
+    ) AS brand_max_price
+FROM production.products;
 
 
 -- Part c:
+SELECT
+    order_id,
+    item_id,
+    product_id,
+    quantity,
+    SUM(quantity) OVER(
+        PARTITION BY order_id
+    ) AS order_total_qty
+FROM sales.order_items;
 
 
 
@@ -65,13 +102,37 @@
 -- ============================================================
 
 -- Part a:
-
+SELECT
+    ROW_NUMBER() OVER(
+        ORDER BY last_name, first_name
+    ) AS row_num,
+    first_name,
+    last_name,
+    city
+FROM sales.customers;
 
 -- Part b:
+SELECT
+    ROW_NUMBER() OVER(
+        PARTITION BY city
+        ORDER BY first_name
+    ) AS row_num,
+    first_name,
+    last_name,
+    city
+FROM sales.customers;
 
 
 -- Part c:
-
+SELECT
+    category_id,
+    product_name,
+    list_price,
+    ROW_NUMBER() OVER(
+        PARTITION BY category_id
+        ORDER BY list_price DESC
+    ) AS row_num
+FROM production.products;
 
 
 
@@ -87,9 +148,42 @@
 -- ============================================================
 
 -- Part a:
-
+WITH ranked_products AS (
+    SELECT
+        category_id,
+        product_name,
+        list_price,
+        ROW_NUMBER() OVER(
+            PARTITION BY category_id
+            ORDER BY list_price DESC
+        ) AS row_num
+    FROM production.products
+)
+SELECT
+    category_id,
+    product_name,
+    list_price
+FROM ranked_products
+WHERE row_num <= 3;
 
 -- Part b:
+WITH recent_orders AS (
+    SELECT
+        customer_id,
+        order_id,
+        order_date,
+        ROW_NUMBER() OVER(
+            PARTITION BY customer_id
+            ORDER BY order_date DESC, order_id DESC
+        ) AS row_num
+    FROM sales.orders
+)
+SELECT
+    customer_id,
+    order_id,
+    order_date
+FROM recent_orders
+WHERE row_num = 1;
 
 
 
@@ -107,12 +201,40 @@
 -- ============================================================
 
 -- Part a:
-
+SELECT
+    product_name,
+    list_price,
+    RANK() OVER(
+        ORDER BY list_price DESC
+    ) AS price_rank,
+    DENSE_RANK() OVER(
+        ORDER BY list_price DESC
+    ) AS dense_price_rank
+FROM production.products;
 
 -- Part b:
-
+SELECT
+    product_name,
+    brand_id,
+    list_price,
+    RANK() OVER(
+        PARTITION BY brand_id
+        ORDER BY list_price DESC
+    ) AS price_rank,
+    DENSE_RANK() OVER(
+        PARTITION BY brand_id
+        ORDER BY list_price DESC
+    ) AS dense_price_rank
+FROM production.products;
 
 -- Part c (answer as a comment):
+-- RANK() skips numbers after a tie.
+-- DENSE_RANK() does not skip numbers after a tie.
+--
+-- Example:
+-- Prices: 100, 100, 90
+-- RANK():       1, 1, 3
+-- DENSE_RANK(): 1, 1, 2
 
 
 
@@ -128,7 +250,24 @@
 -- ============================================================
 
 -- Write your query below:
-
+WITH customer_revenue AS (
+    SELECT
+        o.customer_id,
+        SUM(
+            oi.quantity * oi.list_price * (1 - oi.discount)
+        ) AS total_spent
+    FROM sales.orders o
+    JOIN sales.order_items oi
+        ON o.order_id = oi.order_id
+    GROUP BY o.customer_id
+)
+SELECT
+    customer_id,
+    total_spent,
+    DENSE_RANK() OVER(
+        ORDER BY total_spent DESC
+    ) AS spend_rank
+FROM customer_revenue;
 
 
 
@@ -143,7 +282,42 @@
 -- ============================================================
 
 -- Write your query below:
-
+WITH monthly_sales AS (
+    SELECT
+        MONTH(o.order_date) AS month,
+        SUM(
+            oi.quantity * oi.list_price * (1 - oi.discount)
+        ) AS net_sales
+    FROM sales.orders o
+    JOIN sales.order_items oi
+        ON o.order_id = oi.order_id
+    JOIN production.products p
+        ON oi.product_id = p.product_id
+    JOIN production.brands b
+        ON p.brand_id = b.brand_id
+    WHERE b.brand_name = 'Electra'
+      AND YEAR(o.order_date) = 2018
+    GROUP BY MONTH(o.order_date)
+),
+sales_with_previous AS (
+    SELECT
+        month,
+        net_sales,
+        LAG(net_sales) OVER(
+            ORDER BY month
+        ) AS previous_month_sales
+    FROM monthly_sales
+)
+SELECT
+    month,
+    net_sales,
+    previous_month_sales,
+    ROUND(
+        (net_sales - previous_month_sales)
+        / NULLIF(previous_month_sales, 0) * 100,
+        2
+    ) AS percentage_change
+FROM sales_with_previous;
 
 
 
@@ -158,13 +332,45 @@
 -- ============================================================
 
 -- Part a:
-
+SELECT
+    customer_id,
+    order_id,
+    order_date,
+    LEAD(order_date) OVER(
+        PARTITION BY customer_id
+        ORDER BY order_date, order_id
+    ) AS next_order_date
+FROM sales.orders;
 
 -- Part b:
+SELECT
+    customer_id,
+    order_id,
+    order_date,
+    LEAD(order_date) OVER(
+        PARTITION BY customer_id
+        ORDER BY order_date, order_id
+    ) AS next_order_date,
+    DATEDIFF(
+        LEAD(order_date) OVER(
+            PARTITION BY customer_id
+            ORDER BY order_date, order_id
+        ),
+        order_date
+    ) AS days_to_next_order
+FROM sales.orders;
 
 
 -- Part c:
-
+SELECT
+    customer_id,
+    order_id,
+    order_date,
+    LEAD(order_date, 1, '2099-12-31') OVER(
+        PARTITION BY customer_id
+        ORDER BY order_date, order_id
+    ) AS next_order_date
+FROM sales.orders;
 
 
 
@@ -179,10 +385,54 @@
 -- ============================================================
 
 -- Part a:
-
+WITH order_values AS (
+    SELECT
+        o.order_id,
+        o.order_date,
+        SUM(
+            oi.quantity * oi.list_price * (1 - oi.discount)
+        ) AS order_value
+    FROM sales.orders o
+    JOIN sales.order_items oi
+        ON o.order_id = oi.order_id
+    GROUP BY o.order_id, o.order_date
+)
+SELECT
+    order_id,
+    order_date,
+    order_value,
+    SUM(order_value) OVER(
+        ORDER BY order_date, order_id
+    ) AS running_total
+FROM order_values;
 
 -- Part b:
-
+WITH order_values AS (
+    SELECT
+        o.order_id,
+        o.order_date,
+        o.store_id,
+        SUM(
+            oi.quantity * oi.list_price * (1 - oi.discount)
+        ) AS order_value
+    FROM sales.orders o
+    JOIN sales.order_items oi
+        ON o.order_id = oi.order_id
+    GROUP BY
+        o.order_id,
+        o.order_date,
+        o.store_id
+)
+SELECT
+    order_id,
+    order_date,
+    store_id,
+    order_value,
+    SUM(order_value) OVER(
+        PARTITION BY store_id
+        ORDER BY order_date, order_id
+    ) AS running_total
+FROM order_values;
 
 
 
@@ -197,3 +447,39 @@
 -- ============================================================
 
 -- Write your query below:
+WITH monthly_totals AS (
+    SELECT
+        MONTH(o.order_date) AS month,
+        SUM(
+            oi.quantity * oi.list_price * (1 - oi.discount)
+        ) AS total_sales
+    FROM sales.orders o
+    JOIN sales.order_items oi
+        ON o.order_id = oi.order_id
+    WHERE YEAR(o.order_date) = 2017
+    GROUP BY MONTH(o.order_date)
+),
+monthly_analysis AS (
+    SELECT
+        month,
+        total_sales,
+        LAG(total_sales) OVER(
+            ORDER BY month
+        ) AS previous_month_sales,
+        RANK() OVER(
+            ORDER BY total_sales DESC
+        ) AS sales_rank
+    FROM monthly_totals
+)
+SELECT
+    month,
+    total_sales,
+    previous_month_sales,
+    ROUND(
+        (total_sales - previous_month_sales)
+        / NULLIF(previous_month_sales, 0) * 100,
+        2
+    ) AS sales_change,
+    sales_rank
+FROM monthly_analysis
+ORDER BY month;
